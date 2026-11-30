@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Family Map</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<style>
+html,body{height:100%;margin:0;font-family:sans-serif}
+#map{position:absolute;top:0;bottom:28px;left:0;right:0}
+#status{position:absolute;bottom:0;left:0;right:0;height:28px;line-height:28px;padding:0 8px;background:#eee;font-size:13px;overflow:hidden;white-space:nowrap}
+.err{color:#b00}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="status">Loading...</div>
+<script src="vendor/leaflet.js"></script>
+<script>
+/* ES5 only: var, function, XMLHttpRequest. Tiles are raster (OSM). */
+var TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+/* Legacy WebKit (e.g. HP webOS TouchPad): touch events but no PointerEvent. Leaflet's own touch
+   handling is unverified there, so use the small handler below. ?touch=js forces it for testing. */
+var legacyTouch = 'ontouchstart' in window && (!window.PointerEvent || /[?&]touch=js\b/.test(location.search));
+var map = L.map('map', legacyTouch ? {dragging: false, touchZoom: false, doubleClickZoom: false, tap: false} : {}).setView([0, 0], 2);
+L.tileLayer(TILES, {maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'}).addTo(map);
+var markers = {}, fitted = false, key = (location.search.match(/[?&]key=([^&]*)/) || [])[1];
+
+if (legacyTouch) {
+  (function () {
+    var el = map.getContainer(), last = null, pinchDist = 0, moved = false, lastTapAt = 0, lastTapPt = null;
+    function pt(t) { var r = el.getBoundingClientRect(); return L.point(t.clientX - r.left, t.clientY - r.top); }
+    function dist(a, b) { return pt(a).distanceTo(pt(b)); }
+    function onControl(n) {  /* leave zoom buttons and popups to Leaflet */
+      for (; n && n !== el; n = n.parentNode) { if (/leaflet-(control|popup)/.test(n.className || '')) { return true; } }
+      return false;
+    }
+    el.addEventListener('touchstart', function (e) {
+      if (onControl(e.target)) { return; }
+      moved = e.touches.length > 1;
+      last = pt(e.touches[0]);
+      pinchDist = e.touches.length > 1 ? dist(e.touches[0], e.touches[1]) : 0;
+    }, false);
+    el.addEventListener('touchmove', function (e) {
+      if (!last) { return; }
+      e.preventDefault();  /* stop the browser scrolling or zooming the page */
+      var p = pt(e.touches[0]), d;
+      if (e.touches.length > 1) {  /* pinch: step one zoom level per 1.5x change of finger distance */
+        d = dist(e.touches[0], e.touches[1]);
+        if (pinchDist && (d / pinchDist >= 1.5 || d / pinchDist <= 1 / 1.5)) {
+          map.setZoomAround(pt(e.touches[0]).add(pt(e.touches[1])).divideBy(2), map.getZoom() + (d > pinchDist ? 1 : -1), {animate: false});
+          pinchDist = d;
+        }
+        moved = true;
+      } else if (!pinchDist) {  /* one-finger pan (resumes with the remaining finger after a pinch) */
+        if (p.distanceTo(last) > 0) { moved = moved || p.distanceTo(last) > 6; map.panBy(last.subtract(p), {animate: false}); }
+      }
+      last = p;
+    }, false);
+    el.addEventListener('touchend', function (e) {
+      var now = new Date().getTime();
+      if (e.touches.length) { last = pt(e.touches[0]); pinchDist = 0; return; }
+      if (last && !moved && !onControl(e.target)) {  /* a tap; two close together zoom in on that spot */
+        if (now - lastTapAt < 400 && lastTapPt && last.distanceTo(lastTapPt) < 40) {
+          map.setZoomAround(last, map.getZoom() + 1);
+          lastTapAt = 0;
+        } else { lastTapAt = now; lastTapPt = last; }
+      }
+      last = null; pinchDist = 0;
+    }, false);
+  }());
+}
+
+function ago(ts) {
+  var m = Math.round((new Date().getTime() / 1000 - ts) / 60);
+  return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago';
+}
+var WARN_DAYS = 7;
+function expiryNote(expires, now, what, action) {
+  var days = Math.floor((expires - now) / 86400);
+  if (!expires || days > WARN_DAYS) { return ''; }
+  return days < 0 ? what + ' has expired: ' + action
+    : what + ' expires in ' + days + (days === 1 ? ' day' : ' days') + ': ' + action;
+}
+function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+
+function render(data) {
+  var i, d, pts = [], html;
+  for (i = 0; i < data.devices.length; i++) {
+    d = data.devices[i];
+    html = '<b>' + esc(d.name) + '</b><br>' + ago(d.ts) +
+      (d.battery != null ? '<br>Battery ' + Math.round(d.battery * 100) + '%' : '');
+    if (markers[d.name]) { markers[d.name].setLatLng([d.lat, d.lon]).setPopupContent(html); }
+    else { markers[d.name] = L.marker([d.lat, d.lon]).addTo(map).bindPopup(html).bindTooltip(esc(d.name), {permanent: true, direction: 'top', offset: [-15, -20]}); }
+    pts.push([d.lat, d.lon]);
+  }
+  if (!fitted && pts.length) { map.fitBounds(pts, {padding: [40, 40], maxZoom: 15}); fitted = true; }
+  var s = document.getElementById('status');
+  var now = new Date().getTime() / 1000;
+  var note = [expiryNote(data.apple_expires, now, 'Apple login', 'run ./start.sh in a terminal to renew'),
+    expiryNote(data.google_expires, now, 'Google login', 're-export google-cookies.txt')].join('|')
+    .replace(/^\||\|$/g, '').replace('||', '|').replace(/\|/g, ' | ');
+  s.className = data.error || note ? 'err' : '';
+  s.innerHTML = (data.error ? esc(data.error) : data.updated ? 'Updated ' + ago(data.updated) : 'Waiting for first update...') +
+    (note ? ' | ' + note : '');
+}
+
+function load() {
+  var x = new XMLHttpRequest();
+  x.open('GET', 'api/locations' + (key ? '?key=' + key : ''), true);
+  x.onreadystatechange = function () {
+    if (x.readyState !== 4) { return; }
+    if (x.status === 200) { try { render(JSON.parse(x.responseText)); } catch (e) {} }
+    else { document.getElementById('status').innerHTML = 'Server error ' + x.status; }
+  };
+  x.send();
+}
+load();
+setInterval(load, 30000);
+</script>
+</body>
+</html>

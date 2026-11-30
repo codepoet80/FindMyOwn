@@ -1,0 +1,17 @@
+# Secrets and credentials
+.env
+.session/
+google-cookies*.txt
+*.cookiejar
+
+# Runtime and local state
+server.log
+*.log
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
