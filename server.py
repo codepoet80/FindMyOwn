@@ -105,6 +105,8 @@ def poll(demo):
         state["devices"] = sources["apple"] + sources["google"]
         state["updated"] = time.time()
         state["error"] = "; ".join(errors) or None
+        if errors:  # reaches server.log, so failures (e.g. after a reboot) can be diagnosed later
+            print(time.strftime("%Y-%m-%d %H:%M:%S"), state["error"], flush=True)
         time.sleep(REFRESH_SECONDS)
 
 
