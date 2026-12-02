@@ -3,7 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Family Map</title>
+<title>Find My Own</title>
+<!-- Pinning to a home screen. The manifest has no start_url on purpose: the pinned URL must keep ?key=. -->
+<link rel="manifest" href="manifest.json" crossorigin="use-credentials">
+<meta name="application-name" content="Find My Own">
+<meta name="theme-color" content="#eeeeee">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Find My Own">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="256x256" href="icons/icon-256.png">
 <link rel="stylesheet" href="vendor/leaflet.css">
 <style>
 html,body{height:100%;margin:0;font-family:sans-serif}
